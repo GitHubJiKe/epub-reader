@@ -42,6 +42,7 @@ const Reader: React.FC<ReaderProps> = ({ book, onExit }) => {
   const [showToc, setShowToc] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [progress, setProgress] = useState<number>(book.percentage || 0);
   
   // Highlighting & Context Menu
   const [selectedText, setSelectedText] = useState('');
@@ -78,7 +79,6 @@ const Reader: React.FC<ReaderProps> = ({ book, onExit }) => {
     renditionRef.current = rendition;
 
     // Load saved themes with !important to ensure they override book styles
-    // Enhanced theme definitions to target common elements that might have hardcoded styles
     rendition.themes.register('light', { 
         body: { color: '#000000 !important', background: '#ffffff !important' },
         'p, div, span': { color: 'inherit !important', background: 'transparent !important' }
@@ -111,9 +111,33 @@ const Reader: React.FC<ReaderProps> = ({ book, onExit }) => {
       loadAnnotations();
     });
 
+    // Generate Locations for accurate progress
+    epub.ready.then(() => {
+        // Generate locations (1000 chars per location)
+        return epub.locations.generate(1000);
+    }).then(() => {
+        // Update progress once locations are ready
+        if (renditionRef.current) {
+            const loc = renditionRef.current.currentLocation() as any;
+            if (loc && loc.start) {
+                const percent = epub.locations.percentageFromCfi(loc.start.cfi);
+                setProgress(percent);
+                updateBookProgress(book.id, loc.start.cfi, percent);
+            }
+        }
+    }).catch(err => console.error("Error generating locations:", err));
+
     // Event Listeners
     rendition.on('relocated', (location: any) => {
-      updateBookProgress(book.id, location.start.cfi, location.start.percentage);
+      const currentCfi = location.start.cfi;
+      // Try to get percentage from locations if generated, otherwise fallback to event data or 0
+      let percentage = 0;
+      if (bookRef.current) {
+          percentage = bookRef.current.locations.percentageFromCfi(currentCfi);
+      }
+      
+      updateBookProgress(book.id, currentCfi, percentage);
+      setProgress(percentage);
     });
 
     rendition.on('selected', (cfiRange: string, contents: any) => {
@@ -240,56 +264,68 @@ const Reader: React.FC<ReaderProps> = ({ book, onExit }) => {
   // --- Render ---
 
   return (
-    <div className={`relative w-full h-screen overflow-hidden flex flex-col ${
+    <div className={`relative w-full h-screen overflow-hidden flex flex-col select-none ${
         settings.theme === ThemeType.Dark ? 'bg-gray-900 text-gray-200' : 
         settings.theme === ThemeType.Sepia ? 'bg-[#f9f5eb] text-[#5c4b37]' : 
         'bg-white text-gray-900'
     }`}>
       
       {/* Top Bar */}
-      <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-800 z-10 shadow-sm bg-opacity-90 backdrop-blur-md select-none">
-         <button onClick={onExit} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full transition-colors">
-            <ArrowLeft size={24} />
-         </button>
-         <h2 className="font-serif font-bold truncate max-w-md">{book.title}</h2>
+      <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-800 z-10 shadow-sm bg-opacity-90 backdrop-blur-md">
+         <div className="flex items-center gap-3 overflow-hidden">
+             <button onClick={onExit} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full transition-colors">
+                <ArrowLeft size={24} />
+             </button>
+             <div className="flex flex-col">
+                 <h2 className="font-serif font-bold truncate max-w-[200px] md:max-w-md">{book.title}</h2>
+             </div>
+         </div>
          <div className="flex gap-2">
-            <button onClick={() => setShowToc(!showToc)} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full">
+            <button onClick={() => setShowToc(!showToc)} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full" title="目录">
                 <AlignJustify size={24} />
             </button>
-            <button onClick={() => setShowSettings(!showSettings)} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full">
+            <button onClick={() => setShowSettings(!showSettings)} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full" title="设置">
                 <Settings size={24} />
             </button>
          </div>
       </div>
 
-      {/* Main Reader Area - Added select-none to wrapper, select-text to viewer */}
+      {/* Main Reader Area */}
       <div className="flex-1 relative z-0 flex justify-center overflow-hidden select-none">
           {/* Centered Book Container with Max Width */}
           <div className="w-full max-w-3xl h-full px-6 md:px-12 py-4 shadow-sm bg-transparent">
               <div ref={viewerRef} className="w-full h-full select-text" />
           </div>
           
-          {/* Navigation Overlay - Positioned at screen edges for easier access */}
-          {/* Added select-none and onMouseDown prevention to stop unwanted text selection */}
+          {/* Navigation Overlay - Positioned at screen edges */}
+          {/* Prevent Default on MouseDown is crucial to stop selection triggering while clicking rapidly */}
           <div 
             onClick={handlePrev} 
             onMouseDown={(e) => e.preventDefault()}
-            className="absolute top-0 left-0 h-full w-20 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-start pl-4 transition-colors z-10 select-none"
+            className="absolute top-0 left-0 h-full w-16 md:w-24 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-start pl-2 md:pl-4 transition-colors z-10 select-none"
+            title="上一页"
           >
               <ChevronLeft className="opacity-20 hover:opacity-80 transition-opacity" size={40} />
           </div>
           <div 
             onClick={handleNext} 
             onMouseDown={(e) => e.preventDefault()}
-            className="absolute top-0 right-0 h-full w-20 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-end pr-4 transition-colors z-10 select-none"
+            className="absolute top-0 right-0 h-full w-16 md:w-24 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-end pr-2 md:pr-4 transition-colors z-10 select-none"
+            title="下一页"
           >
               <ChevronRight className="opacity-20 hover:opacity-80 transition-opacity" size={40} />
           </div>
       </div>
 
+      {/* Bottom Status Bar */}
+      <div className="h-8 border-t border-gray-200 dark:border-gray-800 flex justify-between items-center px-6 text-xs text-gray-500 dark:text-gray-400 select-none bg-opacity-90 backdrop-blur-sm z-10">
+          <span className="truncate max-w-[40%]">{book.author}</span>
+          <span className="font-mono">{Math.round(progress * 100)}%</span>
+      </div>
+
       {/* Settings Panel */}
       {showSettings && (
-          <div className="absolute top-16 right-4 w-72 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-4 z-50 animate-in fade-in slide-in-from-top-4 select-none">
+          <div className="absolute top-16 right-4 w-72 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-4 z-50 animate-in fade-in slide-in-from-top-4">
               <h3 className="font-bold mb-4 text-sm uppercase tracking-wider text-gray-500">外观设置</h3>
               
               {/* Themes */}
