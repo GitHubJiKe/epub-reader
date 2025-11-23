@@ -1,0 +1,5 @@
+{
+  "name": "Lumina Reader",
+  "description": "一个现代、美观的 EPUB 阅读器，支持本地存储、多主题、笔记记录和 AI 智能解读。",
+  "requestFramePermissions": []
+}
